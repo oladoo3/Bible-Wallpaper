@@ -82,7 +82,7 @@ async function todaysVerse() {
     const last = refs[refs.length - 1].split(":").pop();
     ref = `${refs[0]}-${last}`;
   }
-  return { text: parts.join(" "), ref: `${ref} AMP` };
+  return { text: parts.join(" "), ref: `${ref} NIV` };
 }
 
 // ---------- theme from the verse ----------
