@@ -1,0 +1,20 @@
+{
+  "name": "verse-wallpaper",
+  "version": "1.0.0",
+  "description": "",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "render": "node render.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/source-serif-4": "^5.3.2",
+    "@resvg/resvg-js": "^2.6.2",
+    "node-html-parser": "^9.0.17",
+    "satori": "^0.64.3"
+  }
+}

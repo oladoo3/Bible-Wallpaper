@@ -1,0 +1,267 @@
+// Verse wallpaper: YouVersion verse of the day (NLT) -> 1206x2622 PNG for iPhone 17 Pro.
+// Usage:
+//   YVP_APP_KEY=... node render.js                 -> today's verse, writes docs/today.png
+//   node render.js --text "..." --ref "Psalm 31:24 NLT" --out sample.png   (offline test)
+import fs from "node:fs";
+import path from "node:path";
+import satori from "satori";
+import { Resvg } from "@resvg/resvg-js";
+import { parse } from "node-html-parser";
+
+const W = 1206, H = 2622;               // iPhone 17 Pro, portrait
+const TEXT_TOP = 1040, TEXT_BOTTOM = 2280; // clear of the clock/widgets and the torch/camera buttons
+const SIDE = 100;
+const API = "https://api.youversion.com/v1";
+const TZ = "Europe/London";
+
+// ---------- args ----------
+const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => {
+  if (v.startsWith("--")) a.push([v.slice(2), all[i + 1]]); return a;
+}, []));
+
+// ---------- dates ----------
+function londonDate() {
+  const s = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return s; // YYYY-MM-DD
+}
+function dayOfYear(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 0)) / 86400000);
+}
+
+// ---------- YouVersion ----------
+async function yv(pathname) {
+  const res = await fetch(API + pathname, { headers: { "X-YVP-App-Key": process.env.YVP_APP_KEY, Accept: "application/json" } });
+  if (!res.ok) throw new Error(`YouVersion ${pathname} -> ${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+async function findBibleId() {
+  if (process.env.BIBLE_ID) return process.env.BIBLE_ID;
+  const list = await yv("/bibles?language_ranges[]=eng");
+  const bibles = list.data ?? list.bibles ?? list;
+  const isNlt = (b) => /\bNLT\b/i.test([b.abbreviation, b.local_abbreviation, b.localized_abbreviation, b.title, b.name].join(" "))
+    && !/NLTUK|\bUK\b/i.test([b.abbreviation, b.title].join(" "));
+  const nlt = bibles.find(isNlt);
+  if (!nlt) {
+    console.error("NLT is not enabled for this app key. English Bibles available to you:");
+    for (const b of bibles) console.error(`  ${b.id}  ${b.abbreviation ?? ""}  ${b.title ?? b.name ?? ""}`);
+    throw new Error("Set the BIBLE_ID secret to one of the ids above, or enable NLT for your key on platform.youversion.com.");
+  }
+  console.log(`Using ${nlt.abbreviation} (id ${nlt.id})`);
+  return nlt.id;
+}
+
+function cleanVerseHtml(html) {
+  if (!/[<>]/.test(html)) return html.replace(/\s+/g, " ").trim();
+  const root = parse(html);
+  root.querySelectorAll("sup, h1, h2, h3, h4").forEach((n) => n.remove());
+  root.querySelectorAll(".nd, .sc").forEach((n) => n.set_content(n.textContent.toUpperCase())); // LORD in small caps
+  root.querySelectorAll("[class]").forEach((n) => {
+    if (/\b(note|notes|footnote|fn|ft|yv-n|label|vlbl|verse-num|heading|yv-h|crossref|xref)\b/i.test(n.getAttribute("class"))) n.remove();
+  });
+  return root.textContent.replace(/\s+/g, " ").replace(/\s([,.;:!?’”])/g, "$1").trim();
+}
+
+async function todaysVerse() {
+  const day = dayOfYear(londonDate());
+  const votd = await yv(`/verse_of_the_days/${day}`);
+  let ids = votd.passage_id ?? votd.usfm ?? votd.reference;
+  if (!Array.isArray(ids)) ids = String(ids).split("+");
+  const bibleId = await findBibleId();
+  const parts = [];
+  let refs = [];
+  for (const id of ids) {
+    const p = await yv(`/bibles/${bibleId}/passages/${encodeURIComponent(id)}`);
+    parts.push(cleanVerseHtml(p.content ?? ""));
+    refs.push(p.reference ?? id);
+  }
+  // "Isaiah 43:18" + "Isaiah 43:19" -> "Isaiah 43:18-19"
+  let ref = refs[0];
+  if (refs.length > 1) {
+    const last = refs[refs.length - 1].split(":").pop();
+    ref = `${refs[0]}-${last}`;
+  }
+  return { text: parts.join(" "), ref: `${ref} NLT` };
+}
+
+// ---------- theme from the verse ----------
+const THEMES = {
+  storm:   { words: "strong strength courage courageous battle enemy enemies fear afraid trouble storm war shield fortress refuge rock mighty power warrior stand fight overcome", sky: ["#1d2a33", "#3b4f5c", "#6d8190"], land: ["#2c3b3f", "#1f2b2e", "#141c1e"], sun: null, mist: 0.25, rain: true },
+  still:   { words: "peace rest still quiet calm sleep anxious anxiety worry burden weary heavy quietness gentle lie down restore soul", sky: ["#3c4a6b", "#8792b5", "#d9d4e6"], land: ["#5d6788", "#46506f", "#343c57"], sun: "#f4ecf6", lake: true, mist: 0.45 },
+  sunrise: { words: "joy joyful rejoice praise sing song glad thank thanks thanksgiving celebrate shout dance delight laugh happy blessed", sky: ["#5a2a4a", "#d0645a", "#f6b36b"], land: ["#7a3c4a", "#5a2a3c", "#3c1c2c"], sun: "#ffe2a8", mist: 0.15 },
+  dawn:    { words: "light morning new shine shines lamp day arise renew renewed mercies fresh awake begin beginning bright radiant", sky: ["#4d6a8f", "#c9a7b3", "#f7d8b8"], land: ["#6b7d94", "#4f5f78", "#37445a"], sun: "#fff1d6", mist: 0.35 },
+  rose:    { words: "love loved loves mercy grace gracious kind kindness compassion forgive forgiven heart tender faithful faithfulness unfailing cherish", sky: ["#3e2c4a", "#9a5d7a", "#e7b0a8"], land: ["#6e4560", "#52344a", "#392336"], sun: "#ffd9cf", mist: 0.3 },
+  night:   { words: "night star stars heavens heaven darkness dark moon sky skies created creation glory eternal everlasting universe", sky: ["#070b1d", "#14204a", "#2c3a6e"], land: ["#121a35", "#0c1228", "#070b1b"], moon: true, stars: true, mist: 0.12 },
+  sea:     { words: "water waters river rivers sea seas waves thirst thirsty living deep deeps rain flood streams fountain spring ocean", sky: ["#0f2e3d", "#2f6b7c", "#9cc7c9"], land: null, sea: true, sun: "#e9f6f2", mist: 0.3 },
+  field:   { words: "grow seed fruit harvest bread vine branch branches plant planted tree trees root roots pasture pastures shepherd sheep flock field bloom", sky: ["#2f4a5a", "#b9a27a", "#f2d49a"], land: ["#5f7a3c", "#465e2c", "#2f4220"], sun: "#fff0c4", mist: 0.25 },
+  horizon: { words: "hope wait waiting trust faith promise promises future plan plans believe patient patience endure endurance hold expect", sky: ["#163a46", "#4f7d7f", "#e0b77e"], land: ["#2f5257", "#203c41", "#152a2e"], sun: "#ffe6b8", mist: 0.3, stars: true },
+};
+
+function pickTheme(text) {
+  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  let best = "horizon", score = 0;
+  for (const [name, t] of Object.entries(THEMES)) {
+    const set = new Set(t.words.split(" "));
+    const s = words.filter((w) => set.has(w)).length;
+    if (s > score) { best = name; score = s; }
+  }
+  return best;
+}
+
+// ---------- seeded randomness ----------
+function rng(seedStr) {
+  let h = 2166136261;
+  for (const c of seedStr) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 100000) / 100000; };
+}
+
+function ridge(rand, baseY, amp, roughness) {
+  const pts = []; let y = baseY + (rand() - 0.5) * amp;
+  for (let x = -20; x <= W + 20; x += 40) {
+    y += (rand() - 0.5) * amp * roughness;
+    y = Math.max(baseY - amp, Math.min(baseY + amp, y));
+    pts.push([x, y]);
+  }
+  // smooth with quadratic curves
+  let d = `M -20 ${H} L ${pts[0][0]} ${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+    d += ` Q ${pts[i][0]} ${pts[i][1].toFixed(1)} ${mx} ${my.toFixed(1)}`;
+  }
+  return d + ` L ${W + 20} ${H} Z`;
+}
+
+function background(themeName, seed) {
+  const t = THEMES[themeName], r = rng(seed);
+  const horizon = 1500 + r() * 250;
+  const sunX = 250 + r() * 700;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${t.sky[0]}"/><stop offset="0.55" stop-color="${t.sky[1]}"/><stop offset="1" stop-color="${t.sky[2]}"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="${t.sun ?? "#fff"}" stop-opacity="0.95"/>
+      <stop offset="0.12" stop-color="${t.sun ?? "#fff"}" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="${t.sun ?? "#fff"}" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="blur"><feGaussianBlur stdDeviation="40"/></filter>
+    <filter id="soft"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="${Math.floor(r() * 999)}"/><feColorMatrix values="0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0.06 0"/></filter>
+  </defs>
+  <rect width="${W}" height="${H}" fill="url(#sky)"/>`;
+
+  if (t.stars) {
+    const n = themeName === "night" ? 220 : 60;
+    for (let i = 0; i < n; i++) {
+      const y = r() * horizon * (themeName === "night" ? 0.95 : 0.5);
+      s += `<circle cx="${(r() * W).toFixed(0)}" cy="${y.toFixed(0)}" r="${(0.8 + r() * 2.2).toFixed(1)}" fill="#fff" opacity="${(0.25 + r() * 0.6).toFixed(2)}"/>`;
+    }
+  }
+  if (t.moon) {
+    const mx = 820 + r() * 200, my = 480 + r() * 200;
+    s += `<circle cx="${mx}" cy="${my}" r="300" fill="url(#sun)" opacity="0.35"/>
+    <mask id="cres"><rect width="${W}" height="${H}" fill="#fff"/><circle cx="${mx + 30}" cy="${my - 16}" r="62" fill="#000"/></mask>
+    <circle cx="${mx}" cy="${my}" r="70" fill="#f3f1e6" mask="url(#cres)"/>`;
+  }
+  if (t.sun) s += `<circle cx="${sunX}" cy="${horizon - 40}" r="${themeName === "sunrise" ? 620 : 480}" fill="url(#sun)"/>`;
+  if (t.rain) {
+    for (let i = 0; i < 140; i++) {
+      const x = r() * W, y = r() * horizon, len = 60 + r() * 90;
+      s += `<line x1="${x.toFixed(0)}" y1="${y.toFixed(0)}" x2="${(x - len * 0.18).toFixed(0)}" y2="${(y + len).toFixed(0)}" stroke="#cfdbe2" stroke-width="1.6" opacity="${(0.08 + r() * 0.12).toFixed(2)}"/>`;
+    }
+  }
+
+  if (t.sea) {
+    s += `<linearGradient id="seaG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${t.sky[2]}"/><stop offset="0.25" stop-color="#3f7f8c"/><stop offset="1" stop-color="#0c2a35"/></linearGradient>
+    <rect x="0" y="${horizon}" width="${W}" height="${H - horizon}" fill="url(#seaG)"/>`;
+    for (let i = 0; i < 26; i++) {
+      const y = horizon + Math.pow(i / 26, 1.6) * (H - horizon);
+      const amp = 4 + i * 1.6, wl = 120 + i * 18, ph = r() * wl;
+      let d = `M -20 ${y.toFixed(1)}`;
+      for (let x = -20; x <= W + 40; x += 20) d += ` L ${x} ${(y + Math.sin((x + ph) / wl * Math.PI * 2) * amp).toFixed(1)}`;
+      d += ` L ${W + 40} ${H} L -20 ${H} Z`;
+      s += `<path d="${d}" fill="#0b2731" opacity="0.07"/><path d="${d.split(" L " + (W + 40) + " " + H)[0]}" fill="none" stroke="#e6f4f1" stroke-width="${(1 + i * 0.12).toFixed(1)}" opacity="${(0.10 + i * 0.006).toFixed(3)}"/>`;
+    }
+    if (t.sun) s += `<rect x="${sunX - 90}" y="${horizon}" width="180" height="700" fill="${t.sun}" opacity="0.12" filter="url(#blur)"/>`;
+  } else {
+    const layers = t.land;
+    const amps = themeName === "storm" || themeName === "night" ? [260, 180, 120] : [140, 110, 80];
+    layers.forEach((col, i) => {
+      const base = horizon + i * 230;
+      s += `<path d="${ridge(r, base, amps[i], themeName === "storm" ? 0.55 : 0.28)}" fill="${col}"/>`;
+      if (i < layers.length - 1) s += `<rect x="0" y="${base + 40}" width="${W}" height="160" fill="#fff" opacity="${(t.mist * 0.35).toFixed(2)}" filter="url(#blur)"/>`;
+    });
+    if (t.lake) {
+      const ly = horizon + 330;
+      s += `<rect x="0" y="${ly}" width="${W}" height="${H - ly}" fill="${t.sky[1]}" opacity="0.85"/>`;
+      for (let i = 0; i < 40; i++) {
+        const y = ly + 20 + r() * (H - ly - 20), w = 80 + r() * 380, x = r() * W;
+        s += `<rect x="${x.toFixed(0)}" y="${y.toFixed(0)}" width="${w.toFixed(0)}" height="3" fill="#fff" opacity="${(0.06 + r() * 0.12).toFixed(2)}"/>`;
+      }
+      s += `<rect x="${sunX - 70}" y="${ly}" width="140" height="600" fill="${t.sun}" opacity="0.15" filter="url(#blur)"/>`;
+    }
+  }
+  s += `<rect width="${W}" height="${H}" filter="url(#grain)"/></svg>`;
+  return s;
+}
+
+// ---------- text fitting ----------
+function wrapLines(text, size, width) {
+  const avg = size * 0.475; // Source Serif 4 average advance per character
+  const maxChars = Math.floor(width / avg);
+  const lines = []; let line = "";
+  for (const w of text.split(" ")) {
+    if ((line + " " + w).trim().length > maxChars) { lines.push(line); line = w; } else line = (line + " " + w).trim();
+  }
+  if (line) lines.push(line);
+  return lines.length;
+}
+function fitSize(text) {
+  const width = W - SIDE * 2, avail = TEXT_BOTTOM - TEXT_TOP - 150;
+  for (let size = 96; size >= 40; size -= 2) {
+    if (wrapLines(text, size, width) * size * 1.3 <= avail) return size;
+  }
+  return 40;
+}
+
+// ---------- render ----------
+const font = (f) => fs.readFileSync(path.join("node_modules/@fontsource", f));
+const FONTS = [
+  { name: "Serif", data: font("source-serif-4/files/source-serif-4-latin-400-normal.woff"), weight: 400, style: "normal" },
+  { name: "Sans", data: font("inter/files/inter-latin-500-normal.woff"), weight: 500, style: "normal" },
+  { name: "Sans", data: font("inter/files/inter-latin-600-normal.woff"), weight: 600, style: "normal" },
+];
+
+export async function render({ text, ref, seed, theme }) {
+  theme = theme ?? pickTheme(text);
+  const bg = "data:image/svg+xml;base64," + Buffer.from(background(theme, seed)).toString("base64");
+  const size = fitSize(text);
+  const h = (type, style, children) => ({ type, props: { style, children } });
+
+  const tree = h("div", { width: W, height: H, display: "flex", position: "relative" }, [
+    { type: "img", props: { src: bg, width: W, height: H, style: { position: "absolute", left: 0, top: 0 } } },
+    h("div", { position: "absolute", left: 0, top: 0, width: W, height: H, backgroundImage: "linear-gradient(to bottom, rgba(0,0,0,0) 30%, rgba(0,0,0,0.32) 50%, rgba(0,0,0,0.38) 80%, rgba(0,0,0,0.15) 100%)" }),
+    h("div", { position: "absolute", left: SIDE, top: TEXT_TOP, width: W - SIDE * 2, height: TEXT_BOTTOM - TEXT_TOP, display: "flex", flexDirection: "column", justifyContent: "center" }, [
+      h("div", { fontFamily: "Serif", fontSize: size, lineHeight: 1.3, color: "#fff", textShadow: "0 2px 18px rgba(0,0,0,0.35)" }, text),
+      h("div", { fontFamily: "Sans", fontWeight: 600, fontSize: 40, color: "rgba(255,255,255,0.92)", marginTop: 56, letterSpacing: 0.5 }, ref),
+    ]),
+  ]);
+
+  const svg = await satori(tree, { width: W, height: H, fonts: FONTS });
+  return { png: new Resvg(svg, { fitTo: { mode: "width", value: W } }).render().asPng(), theme, size };
+}
+
+// ---------- main ----------
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
+if (isMain) {
+  const date = londonDate();
+  const verse = args.text ? { text: args.text, ref: args.ref ?? "" } : await todaysVerse();
+  const out = args.out ?? "docs/today.png";
+  const { png, theme, size } = await render({ ...verse, seed: args.seed ?? date, theme: args.theme });
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, png);
+  if (!args.text) fs.writeFileSync("docs/today.json", JSON.stringify({ date, ...verse, theme }, null, 2));
+  console.log(`${date}: ${verse.ref} -> ${out} (theme ${theme}, ${size}px)`);
+}
