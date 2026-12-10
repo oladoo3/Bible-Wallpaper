@@ -244,8 +244,8 @@ export async function render({ text, ref, seed, theme }) {
     { type: "img", props: { src: bg, width: W, height: H, style: { position: "absolute", left: 0, top: 0 } } },
     h("div", { position: "absolute", left: 0, top: 0, width: W, height: H, backgroundImage: "linear-gradient(to bottom, rgba(0,0,0,0) 30%, rgba(0,0,0,0.32) 50%, rgba(0,0,0,0.38) 80%, rgba(0,0,0,0.15) 100%)" }),
     h("div", { position: "absolute", left: SIDE, top: TEXT_TOP, width: W - SIDE * 2, height: TEXT_BOTTOM - TEXT_TOP, display: "flex", flexDirection: "column", justifyContent: "center" }, [
+      h("div", { fontFamily: "Sans", fontWeight: 600, fontSize: 40, color: "rgba(255,255,255,0.92)", marginBottom: 40, letterSpacing: 0.5 }, ref),
       h("div", { fontFamily: "Serif", fontSize: size, lineHeight: 1.3, color: "#fff", textShadow: "0 2px 18px rgba(0,0,0,0.35)" }, text),
-      h("div", { fontFamily: "Sans", fontWeight: 600, fontSize: 40, color: "rgba(255,255,255,0.92)", marginTop: 56, letterSpacing: 0.5 }, ref),
     ]),
   ]);
 
