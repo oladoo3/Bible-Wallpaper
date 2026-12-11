@@ -68,10 +68,10 @@ ul.verses li button{background:transparent;color:var(--soft);padding:0 12px;font
   <h2 id="vh">Your verses</h2>
   <form class="add" id="addForm">
     <label for="newRef" class="sr" hidden>Add a verse</label>
-    <input id="newRef" placeholder="e.g. Ps 23:1 or 1 Cor 13:4-7" autocomplete="off">
+    <input id="newRef" placeholder="e.g. Ps 23:1 or John 3:16 AMP" autocomplete="off">
     <button type="submit">Add</button>
   </form>
-  <p class="note">Shown at random at 14:00, 18:00 and 21:00. Up to 8 verses per reference.</p>
+  <p class="note">Shown at random at 14:00, 18:00 and 21:00. Up to 8 verses in a row (Lam 3:22-23). Add a version at the end to override your default (John 3:16 AMP).</p>
   <ul class="verses" id="list"></ul>
   <div class="row"><button id="saveVerses" disabled>Save verses</button><span class="msg" id="vmsg"></span></div>
 </section>
@@ -111,7 +111,7 @@ const SLOTS = [["morning", "05:00"], ["afternoon", "14:00"], ["evening", "18:00"
 const store = { get: (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
                 set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} } };
 let token = store.get("vw-token");
-let verses = [], header = [], versesSha = null, config = {}, configSha = null, skipped = new Set();
+let verses = [], header = [], versesSha = null, config = {}, configSha = null, skipped = new Map();
 
 const b64 = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 const unb64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), (c) => c.charCodeAt(0)));
@@ -135,14 +135,14 @@ async function showDay() {
   const t = Date.now();
   let status = null;
   try { status = await (await fetch(`status.json?t=${t}`)).json(); } catch {}
-  skipped = new Set((status?.skipped || []).map((s) => s.line));
+  skipped = new Map((status?.skipped || []).map((s) => [s.line, s.reason]));
   $("sub").textContent = status ? `Today's lock screens · ${new Date(status.date + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}` : "Today's lock screens";
   $("day").innerHTML = SLOTS.map(([slot, time]) => `<figure><img alt="${esc(status?.slots?.[slot]?.ref || slot)}" src="${slot}.png?t=${t}"><figcaption><b>${time}</b> · ${esc(status?.slots?.[slot]?.ref || "")}</figcaption></figure>`).join("");
   renderList();
 }
 
 function renderList() {
-  $("list").innerHTML = verses.length ? verses.map((v, i) => `<li><span>${esc(v)}${skipped.has(v) ? '<em class="bad">Skipped last time: check the reference</em>' : ""}</span><button data-i="${i}" aria-label="Remove ${esc(v)}">Remove</button></li>`).join("")
+  $("list").innerHTML = verses.length ? verses.map((v, i) => `<li><span>${esc(v)}${skipped.has(v) ? `<em class="bad">Skipped: ${esc(skipped.get(v))}</em>` : ""}</span><button data-i="${i}" aria-label="Remove ${esc(v)}">Remove</button></li>`).join("")
     : `<li><span class="note">${token ? "No verses yet. Add one above." : "Add your GitHub token below to see and edit your list."}</span></li>`;
 }
 
