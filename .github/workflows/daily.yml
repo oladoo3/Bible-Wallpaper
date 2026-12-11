@@ -36,6 +36,8 @@ jobs:
         env:
           YVP_APP_KEY: ${{ secrets.YVP_APP_KEY }}
           BIBLE_ID: ${{ secrets.BIBLE_ID }}
+          ESV_API_KEY: ${{ secrets.ESV_API_KEY }}
+          API_BIBLE_KEY: ${{ secrets.API_BIBLE_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs
