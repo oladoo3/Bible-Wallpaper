@@ -294,30 +294,81 @@ function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
 }
 
+// ---------- other sources: ESV (Crossway) and API.Bible (NLT, NKJV, ...) ----------
+const ESV_KEY = process.env.ESV_API_KEY, ABS_KEY = process.env.API_BIBLE_KEY;
+const ABS = "https://rest.api.bible/v1";
+
+function bookName(code) {
+  if (code === "SNG") return "Song of Solomon";
+  const n = BOOKS.find((b) => b[0] === code)[1].split(" ")[0].replace(/^(\d)/, "$1 ");
+  return n.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+function humanRef(ids) {
+  const [b, c, v1] = ids[0].split(".");
+  const v2 = ids[ids.length - 1].split(".")[2];
+  return `${bookName(b)} ${c}:${v1}${ids.length > 1 ? "-" + v2 : ""}`;
+}
+async function esvPassage(ids) {
+  const q = humanRef(ids);
+  const opts = "include-passage-references=false&include-verse-numbers=false&include-first-verse-numbers=false&include-footnotes=false&include-footnote-body=false&include-headings=false&include-short-copyright=false&include-passage-horizontal-lines=false&include-heading-horizontal-lines=false";
+  const res = await fetch(`https://api.esv.org/v3/passage/text/?q=${encodeURIComponent(q)}&${opts}`, { headers: { Authorization: `Token ${ESV_KEY}` } });
+  if (!res.ok) throw new Error(`ESV ${q} -> ${res.status}`);
+  const j = await res.json();
+  const text = (j.passages?.[0] ?? "").replace(/\s+/g, " ").trim();
+  if (!text) throw new Error(`No ESV text for ${q}`);
+  return { text, ref: (j.canonical ?? q).replace(/[–—]/g, "-") };
+}
+async function abs(pathname) {
+  const res = await fetch(ABS + pathname, { headers: { "api-key": ABS_KEY, Accept: "application/json" } });
+  if (!res.ok) throw new Error(`API.Bible ${pathname} -> ${res.status} ${await res.text()}`);
+  return res.json();
+}
+async function absPassage(bibleId, ids) {
+  const pid = ids.length > 1 ? `${ids[0]}-${ids[ids.length - 1]}` : ids[0];
+  const r = await abs(`/bibles/${bibleId}/passages/${pid}?content-type=text&include-notes=false&include-titles=false&include-chapter-numbers=false&include-verse-numbers=false`);
+  const text = String(r.data?.content ?? "").replace(/¶/g, "").replace(/\[\d+\]/g, "").replace(/\s+/g, " ").trim();
+  if (!text) throw new Error(`No text for ${pid}`);
+  return { text, ref: (r.data?.reference ?? humanRef(ids)).replace(/[–—]/g, "-") };
+}
+
+// All versions you can use: YouVersion, plus ESV and API.Bible when their keys are set.
+async function allVersions() {
+  const out = [];
+  const list = await yv("/bibles?language_ranges[]=eng").catch(() => null);
+  for (const b of list ? (list.data ?? list.bibles ?? list) : [])
+    out.push({ key: String(b.id), abbreviation: b.abbreviation ?? "", title: b.title ?? b.name ?? "", fetch: (ids) => fetchPassage(b.id, ids) });
+  if (ESV_KEY) out.push({ key: "esv", abbreviation: "ESV", title: "English Standard Version (Crossway)", fetch: esvPassage });
+  if (ABS_KEY) {
+    const r = await abs("/bibles?language=eng").catch((e) => { console.log(String(e)); return null; });
+    const seen = new Set(out.map((v) => v.abbreviation.toUpperCase()));
+    for (const b of r?.data ?? []) {
+      const ab = b.abbreviationLocal || b.abbreviation || "";
+      if (!ab || seen.has(ab.toUpperCase())) continue;
+      seen.add(ab.toUpperCase());
+      out.push({ key: `abs:${b.id}`, abbreviation: ab, title: `${b.nameLocal || b.name} (API.Bible)`, fetch: (ids) => absPassage(b.id, ids) });
+    }
+  }
+  return out;
+}
+
 async function buildDay() {
   const date = londonDate();
   const config = readJson("config.json", {});
-  const bibleId = String(config.bibleId || (await findBibleId()));
-  const label = config.label || (await yv(`/bibles/${bibleId}`).catch(() => ({}))).abbreviation || "";
+  const versions = await allVersions();
+  fs.writeFileSync("docs/bibles.json", JSON.stringify(versions.map(({ key, abbreviation, title }) => ({ id: key, abbreviation, title })), null, 1));
 
-  // Versions your key can use, for the manager page's menu.
-  const list = await yv("/bibles?language_ranges[]=eng").catch(() => null);
-  if (list) {
-    const bibles = (list.data ?? list.bibles ?? list).map((b) => ({ id: b.id, abbreviation: b.abbreviation ?? "", title: b.title ?? b.name ?? "" }));
-    fs.writeFileSync("docs/bibles.json", JSON.stringify(bibles, null, 1));
-  }
+  // Your default version (morning verse, and list lines without a version).
+  const defKey = String(config.bibleId || (await findBibleId()));
+  const defVersion = versions.find((v) => v.key === defKey) ?? { key: defKey, abbreviation: "", fetch: (ids) => fetchPassage(defKey, ids) };
+  const label = config.label || defVersion.abbreviation || "";
 
   // Your list: one reference per line; blank lines and lines starting with # are ignored.
+  // Optional version at the end of a line, e.g. "John 3:16 AMP" or "Lam 3:22-23 ESV".
   const lines = fs.existsSync("verses.txt") ? fs.readFileSync("verses.txt", "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#")) : [];
-  const skipped = [];
-  const pool = [];
-  // Optional version at the end of a line, e.g. "John 3:16 AMP". Matched against the versions your key can use.
-  const versions = list ? (list.data ?? list.bibles ?? list) : [];
+  const skipped = [], pool = [];
   const findVersion = (tok) => {
-    const t = tok.toUpperCase();
-    return versions.find((b) => String(b.abbreviation ?? "").toUpperCase() === t)
-      ?? versions.find((b) => String(b.abbreviation ?? "").toUpperCase().startsWith(t))
-      ?? versions.find((b) => String(b.abbreviation ?? "").toUpperCase().replace(/^ENG/, "").startsWith(t));
+    const t = tok.toUpperCase(), ab = (v) => v.abbreviation.toUpperCase();
+    return versions.find((v) => ab(v) === t) ?? versions.find((v) => ab(v).startsWith(t)) ?? versions.find((v) => ab(v).replace(/^ENG/, "").startsWith(t));
   };
   for (const line of lines) {
     let ids = parseRef(line), version = null;
@@ -325,44 +376,43 @@ async function buildDay() {
       const m = line.match(/^(.*\d)\s+([A-Za-z][A-Za-z0-9]{1,11})$/);
       const refIds = m && parseRef(m[1]);
       if (refIds) {
-        const b = findVersion(m[2]);
-        if (!b) { skipped.push({ line, reason: `Version ${m[2].toUpperCase()} isn't available to your key` }); continue; }
-        ids = refIds; version = { id: String(b.id), label: m[2].toUpperCase() };
+        const v = findVersion(m[2]);
+        if (!v) { skipped.push({ line, reason: `Version ${m[2].toUpperCase()} isn't available` }); continue; }
+        ids = refIds; version = { fetch: v.fetch, label: m[2].toUpperCase() };
       }
     }
     if (ids) pool.push({ line, ids, version }); else skipped.push({ line, reason: "Not recognised as a reference" });
   }
 
   const morningIds = await votdIds();
-  const used = new Set([morningIds.join("+")]);
   const r = rng(date + "|picks");
-  const remaining = pool.filter((p) => !used.has(p.ids.join("+")));
-  const status = { date, bible: { id: bibleId, label }, slots: {}, skipped, listSize: pool.length };
+  const remaining = pool.filter((p) => p.version || p.ids.join("+") !== morningIds.join("+"));
+  const status = { date, bible: { id: defKey, label }, slots: {}, skipped, listSize: pool.length };
+  let morning = null;
 
   for (const slot of SLOTS) {
     let verse = null, verseLabel = label;
     if (slot === "morning") {
-      verse = await fetchPassage(bibleId, morningIds);
+      verse = morning = await defVersion.fetch(morningIds);
     } else {
       while (!verse && remaining.length) {
         const pick = remaining.splice(Math.floor(r() * remaining.length), 1)[0];
         try {
-          verse = await fetchPassage(pick.version?.id ?? bibleId, pick.ids);
+          verse = await (pick.version?.fetch ?? defVersion.fetch)(pick.ids);
           if (pick.version) verseLabel = pick.version.label;
-        } catch { skipped.push({ line: pick.line, reason: "Not found in this translation" }); }
+        } catch (e) { console.log(String(e)); skipped.push({ line: pick.line, reason: "Not found in this translation" }); }
       }
-      if (!verse) { verse = status.slots.morning.verse; } // list empty or used up: repeat the morning verse
+      if (!verse) verse = morning; // list empty or used up: repeat the morning verse
     }
     const ref = `${verse.ref} ${verseLabel}`.trim();
     const { png, theme } = await render({ text: verse.text, ref, seed: `${date}|${slot}` });
     fs.writeFileSync(`docs/${slot}.png`, png);
     if (slot === "morning") fs.writeFileSync("docs/today.png", png); // the original single Shortcut keeps working
-    status.slots[slot] = { ref, theme, verse };
+    status.slots[slot] = { ref, theme, verse: { text: verse.text } };
     console.log(`${date} ${slot}: ${ref} (${theme})`);
   }
-  for (const k of SLOTS) delete status.slots[k].verse.ref;
   fs.writeFileSync("docs/status.json", JSON.stringify(status, null, 2));
-  fs.writeFileSync("docs/today.json", JSON.stringify({ date, text: status.slots.morning.verse.text, ref: status.slots.morning.ref, theme: status.slots.morning.theme }, null, 2));
+  fs.writeFileSync("docs/today.json", JSON.stringify({ date, text: morning.text, ref: status.slots.morning.ref, theme: status.slots.morning.theme }, null, 2));
   if (skipped.length) console.log("Skipped:", skipped.map((s) => s.line).join(", "));
 }
 
