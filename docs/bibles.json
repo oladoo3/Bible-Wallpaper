@@ -1,0 +1,97 @@
+[
+ {
+  "id": 1588,
+  "abbreviation": "AMP",
+  "title": "Amplified Bible"
+ },
+ {
+  "id": 12,
+  "abbreviation": "ASV",
+  "title": "American Standard Version"
+ },
+ {
+  "id": 3034,
+  "abbreviation": "BSB",
+  "title": "Berean Standard Bible"
+ },
+ {
+  "id": 42,
+  "abbreviation": "CPDV",
+  "title": "Catholic Public Domain Version"
+ },
+ {
+  "id": 2079,
+  "abbreviation": "EASY",
+  "title": "EasyEnglish Bible 2024"
+ },
+ {
+  "id": 1932,
+  "abbreviation": "FBV",
+  "title": "Free Bible Version"
+ },
+ {
+  "id": 2163,
+  "abbreviation": "enggnv",
+  "title": "Geneva Bible"
+ },
+ {
+  "id": 2660,
+  "abbreviation": "LSV",
+  "title": "Literal Standard Version"
+ },
+ {
+  "id": 100,
+  "abbreviation": "NASB1995",
+  "title": "New American Standard Bible 1995"
+ },
+ {
+  "id": 2692,
+  "abbreviation": "NASB2020",
+  "title": "New American Standard Bible 2020"
+ },
+ {
+  "id": 110,
+  "abbreviation": "NIrV",
+  "title": "New International Reader’s Version 2014"
+ },
+ {
+  "id": 111,
+  "abbreviation": "NIV11",
+  "title": "New International Version 2011"
+ },
+ {
+  "id": 113,
+  "abbreviation": "NIVUK11",
+  "title": "New International Version (Anglicized) 2011"
+ },
+ {
+  "id": 3427,
+  "abbreviation": "TCENT",
+  "title": "The Text-Critical English New Testament"
+ },
+ {
+  "id": 130,
+  "abbreviation": "TOJB2011",
+  "title": "The Orthodox Jewish Bible"
+ },
+ {
+  "id": 1849,
+  "abbreviation": "TPT",
+  "title": "The Passion Translation (In Review)"
+ },
+ {
+  "id": 206,
+  "abbreviation": "engWEBUS",
+  "title": "World English Bible, American English Edition, without Strong's Numbers"
+ },
+ {
+  "id": 1209,
+  "abbreviation": "WMB",
+  "title": "World Messianic Bible"
+ },
+ {
+  "id": 1207,
+  "abbreviation": "WMBBE",
+  "title": "World Messianic Bible British Edition"
+ }
+]
