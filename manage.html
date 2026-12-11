@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Verses">
+<meta name="theme-color" content="#2d3350">
+<title>Verse manager</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE calm, devotional, tidy. IDEA a little chapel noticeboard for the day's verses.
+   PICTURE the day's four lock screens, side by side, as the first thing you see.
+   COLOUR dusk lavender ground (the wallpapers' own sky), white cards, warm gold accent.
+   TYPE Source Serif 4 for verses and titles, Inter for controls. LAYOUT one column, phone first. */
+:root{color-scheme:light dark;--bg:light-dark(#e9e7f1,#191b2b);--card:light-dark(#fff,#24273b);--ink:light-dark(#1d2035,#ecebf5);--soft:light-dark(#5d6080,#a7a9c4);--line:light-dark(#d9d6e6,#34374f);--accent:light-dark(#9a6b12,#e7b765);--band:#2d3350}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.1;margin:0}
+h2{font-size:22px;margin-bottom:12px}
+button,input,select{font:inherit;font-size:16px;min-height:44px;border-radius:12px}
+button{border:0;padding:0 18px;background:var(--band);color:#fff;font-weight:600;cursor:pointer}
+button.quiet{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.5}
+input,select{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 12px;width:100%}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.wrap{max-width:720px;margin:0 auto;padding:0 16px 48px}
+.card{background:var(--card);border-radius:18px;padding:20px;margin-top:16px}
+.note{color:var(--soft);font-size:14px;margin:6px 0 0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--band);color:#fff;padding:28px 16px 22px;padding-top:max(28px,env(safe-area-inset-top))}
+.top h1{font-size:34px;max-width:720px;margin:0 auto}
+.top p{max-width:720px;margin:6px auto 0;color:#c9cbe2;font-size:15px}
+.day{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:16px;padding:18px 16px 4px;max-width:752px;margin:0 auto}
+.day figure{flex:0 0 42%;max-width:180px;margin:0;scroll-snap-align:start}
+.day img{width:100%;aspect-ratio:1206/2622;object-fit:cover;border-radius:16px;display:block;background:#3a4062}
+.day figcaption{font-size:13px;color:#c9cbe2;margin-top:6px}
+.day figcaption b{color:#fff;font-weight:600}
+.daybg{background:var(--band);padding-bottom:18px}
+</style>
+<header class="top">
+  <h1>Verse manager</h1>
+  <p id="sub">Today's lock screens</p>
+</header>
+<div class="daybg"><div class="day" id="day"></div></div>
+
+<main class="wrap">
+
+<style>
+.add{display:flex;gap:8px}
+.add input{flex:1}
+ul.verses{list-style:none;margin:14px 0 0;padding:0}
+ul.verses li{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0}
+ul.verses li span{flex:1;font-family:"Source Serif 4",Georgia,serif;font-size:18px}
+ul.verses li button{background:transparent;color:var(--soft);padding:0 12px;font-weight:500}
+.bad{color:#c2410c;font-size:13px;display:block;font-family:Inter,sans-serif}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.msg{font-size:14px;color:var(--soft)}
+</style>
+<section class="card" aria-labelledby="vh">
+  <h2 id="vh">Your verses</h2>
+  <form class="add" id="addForm">
+    <label for="newRef" class="sr" hidden>Add a verse</label>
+    <input id="newRef" placeholder="e.g. Ps 23:1 or 1 Cor 13:4-7" autocomplete="off">
+    <button type="submit">Add</button>
+  </form>
+  <p class="note">Shown at random at 14:00, 18:00 and 21:00. Up to 8 verses per reference.</p>
+  <ul class="verses" id="list"></ul>
+  <div class="row"><button id="saveVerses" disabled>Save verses</button><span class="msg" id="vmsg"></span></div>
+</section>
+
+<section class="card" aria-labelledby="th">
+  <h2 id="th">Translation</h2>
+  <label for="bible">Version</label>
+  <select id="bible"></select>
+  <label for="label" style="display:block;margin-top:12px">Label on the wallpaper</label>
+  <input id="label" placeholder="NIV">
+  <div class="row"><button id="saveBible" disabled>Save translation</button><span class="msg" id="bmsg"></span></div>
+</section>
+
+<section class="card" aria-labelledby="rh">
+  <h2 id="rh">Rebuild</h2>
+  <p class="note" style="margin-top:0">Saving rebuilds automatically. Use this if a morning was missed. New images appear after about two minutes; then run your Shortcut.</p>
+  <div class="row"><button class="quiet" id="rebuild" disabled>Rebuild today's images</button><span class="msg" id="rmsg"></span></div>
+</section>
+
+<details class="card" id="setup">
+  <summary><b>GitHub access</b></summary>
+  <p class="note">Paste a fine-grained GitHub token for this repository only, with <b>Contents</b> and <b>Actions</b> set to read and write. It's stored only in this browser.</p>
+  <input id="token" type="password" placeholder="github_pat_…" autocomplete="off" style="margin-top:10px">
+  <div class="row"><button id="saveToken">Save token</button><button class="quiet" id="forget">Forget</button><span class="msg" id="tmsg"></span></div>
+</details>
+
+</main>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const owner = location.hostname.endsWith(".github.io") ? location.hostname.split(".")[0] : "oladoo3";
+const repo = location.hostname.endsWith(".github.io") ? (location.pathname.split("/")[1] || "Bible-Wallpaper") : "Bible-Wallpaper";
+const API = `https://api.github.com/repos/${owner}/${repo}`;
+const SLOTS = [["morning", "05:00"], ["afternoon", "14:00"], ["evening", "18:00"], ["night", "21:00"]];
+const store = { get: (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+                set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} } };
+let token = store.get("vw-token");
+let verses = [], header = [], versesSha = null, config = {}, configSha = null, skipped = new Set();
+
+const b64 = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+const unb64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), (c) => c.charCodeAt(0)));
+
+async function gh(path, opts = {}) {
+  const res = await fetch(API + path, { ...opts, headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, ...(opts.body ? { "Content-Type": "application/json" } : {}) } });
+  if (!res.ok) throw new Error(res.status === 401 ? "GitHub didn't accept the token." : res.status === 403 ? "The token doesn't have permission for that." : `GitHub said ${res.status}.`);
+  return res.status === 204 ? null : res.json();
+}
+async function readFile(name) {
+  try { const f = await gh(`/contents/${name}`); return { text: unb64(f.content), sha: f.sha }; }
+  catch (e) { if (/404/.test(e.message)) return { text: "", sha: null }; throw e; }
+}
+async function writeFile(name, text, sha, message) {
+  const r = await gh(`/contents/${name}`, { method: "PUT", body: JSON.stringify({ message, content: b64(text), ...(sha ? { sha } : {}) }) });
+  return r.content.sha;
+}
+
+// ---- today's images (public, no token needed)
+async function showDay() {
+  const t = Date.now();
+  let status = null;
+  try { status = await (await fetch(`status.json?t=${t}`)).json(); } catch {}
+  skipped = new Set((status?.skipped || []).map((s) => s.line));
+  $("sub").textContent = status ? `Today's lock screens · ${new Date(status.date + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}` : "Today's lock screens";
+  $("day").innerHTML = SLOTS.map(([slot, time]) => `<figure><img alt="${esc(status?.slots?.[slot]?.ref || slot)}" src="${slot}.png?t=${t}"><figcaption><b>${time}</b> · ${esc(status?.slots?.[slot]?.ref || "")}</figcaption></figure>`).join("");
+  renderList();
+}
+
+function renderList() {
+  $("list").innerHTML = verses.length ? verses.map((v, i) => `<li><span>${esc(v)}${skipped.has(v) ? '<em class="bad">Skipped last time: check the reference</em>' : ""}</span><button data-i="${i}" aria-label="Remove ${esc(v)}">Remove</button></li>`).join("")
+    : `<li><span class="note">${token ? "No verses yet. Add one above." : "Add your GitHub token below to see and edit your list."}</span></li>`;
+}
+
+async function load() {
+  const on = !!token;
+  for (const id of ["saveVerses", "saveBible", "rebuild"]) $(id).disabled = !on;
+  $("setup").open = !on;
+  try {
+    const bibles = await (await fetch(`bibles.json?t=${Date.now()}`)).json();
+    $("bible").innerHTML = bibles.map((b) => `<option value="${esc(b.id)}">${esc(b.title)} (${esc(b.abbreviation)})</option>`).join("");
+  } catch { $("bible").innerHTML = `<option value="">List appears after the next rebuild</option>`; }
+  if (!on) return renderList();
+  try {
+    const v = await readFile("verses.txt");
+    versesSha = v.sha;
+    const lines = v.text.split(/\r?\n/);
+    header = lines.filter((l) => l.trim().startsWith("#"));
+    verses = lines.map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+    const c = await readFile("config.json");
+    configSha = c.sha; config = c.text ? JSON.parse(c.text) : {};
+    if (config.bibleId) $("bible").value = String(config.bibleId);
+    $("label").value = config.label || "";
+    renderList();
+  } catch (e) { $("tmsg").textContent = e.message; $("setup").open = true; }
+}
+
+$("addForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = $("newRef").value.trim();
+  if (!v) return;
+  if (!verses.includes(v)) verses.unshift(v);
+  $("newRef").value = ""; $("vmsg").textContent = "Not saved yet"; renderList();
+});
+$("list").addEventListener("click", (e) => {
+  const i = e.target.dataset.i; if (i === undefined) return;
+  verses.splice(+i, 1); $("vmsg").textContent = "Not saved yet"; renderList();
+});
+async function busy(btn, msg, fn) {
+  btn.disabled = true; msg.textContent = "Saving…";
+  try { msg.textContent = await fn(); } catch (e) { msg.textContent = e.message; }
+  btn.disabled = false;
+}
+$("saveVerses").addEventListener("click", () => busy($("saveVerses"), $("vmsg"), async () => {
+  versesSha = await writeFile("verses.txt", [...header, ...verses].join("\n") + "\n", versesSha, "Update verse list");
+  return "Saved. Rebuilding in the background.";
+}));
+$("bible").addEventListener("change", () => {
+  const t = $("bible").selectedOptions[0]?.textContent.match(/\(([^)]+)\)$/)?.[1] || "";
+  $("label").value = t.replace(/UK\d*$|\d+$/, "") || t;
+});
+$("saveBible").addEventListener("click", () => busy($("saveBible"), $("bmsg"), async () => {
+  config = { ...config, bibleId: Number($("bible").value) || $("bible").value, label: $("label").value.trim() };
+  configSha = await writeFile("config.json", JSON.stringify(config, null, 2) + "\n", configSha, "Change translation");
+  return "Saved. Rebuilding in the background.";
+}));
+$("rebuild").addEventListener("click", () => busy($("rebuild"), $("rmsg"), async () => {
+  await gh(`/actions/workflows/daily.yml/dispatches`, { method: "POST", body: JSON.stringify({ ref: "main" }) });
+  setTimeout(showDay, 150000);
+  return "Started. Check back in about two minutes.";
+}));
+$("saveToken").addEventListener("click", () => { token = $("token").value.trim(); store.set("vw-token", token); $("token").value = ""; $("tmsg").textContent = token ? "Saved on this device." : ""; load(); });
+$("forget").addEventListener("click", () => { token = ""; store.set("vw-token", ""); verses = []; $("tmsg").textContent = "Forgotten."; load(); });
+
+showDay();
+load();
+}
+</script>
+</body>
+</html>

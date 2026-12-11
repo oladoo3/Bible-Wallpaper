@@ -1,6 +1,6 @@
-// Verse wallpaper: YouVersion verse of the day (NLT) -> 1206x2622 PNG for iPhone 17 Pro.
+// Verse wallpaper: YouVersion verse of the day + your own list -> 1206x2622 PNGs for iPhone 17 Pro.
 // Usage:
-//   YVP_APP_KEY=... node render.js                 -> today's verse, writes docs/today.png
+//   YVP_APP_KEY=... node render.js                 -> writes docs/morning|afternoon|evening|night.png
 //   node render.js --text "..." --ref "Psalm 31:24 NLT" --out sample.png   (offline test)
 import fs from "node:fs";
 import path from "node:path";
@@ -63,26 +63,59 @@ function cleanVerseHtml(html) {
   return root.textContent.replace(/\s+/g, " ").replace(/\s([,.;:!?’”])/g, "$1").trim();
 }
 
-async function todaysVerse() {
-  const day = dayOfYear(londonDate());
-  const votd = await yv(`/verse_of_the_days/${day}`);
-  let ids = votd.passage_id ?? votd.usfm ?? votd.reference;
-  if (!Array.isArray(ids)) ids = String(ids).split("+");
-  const bibleId = await findBibleId();
-  const parts = [];
-  let refs = [];
+async function votdIds() {
+  const votd = await yv(`/verse_of_the_days/${dayOfYear(londonDate())}`);
+  const ids = votd.passage_id ?? votd.usfm ?? votd.reference;
+  return Array.isArray(ids) ? ids : String(ids).split("+");
+}
+
+// Fetch one passage (a list of verse ids) and return { text, ref } without the version label.
+async function fetchPassage(bibleId, ids) {
+  const parts = [], refs = [];
   for (const id of ids) {
     const p = await yv(`/bibles/${bibleId}/passages/${encodeURIComponent(id)}`);
-    parts.push(cleanVerseHtml(p.content ?? ""));
+    const text = cleanVerseHtml(p.content ?? "");
+    if (!text) throw new Error(`No text for ${id}`);
+    parts.push(text);
     refs.push(p.reference ?? id);
   }
   // "Isaiah 43:18" + "Isaiah 43:19" -> "Isaiah 43:18-19"
   let ref = refs[0];
-  if (refs.length > 1) {
-    const last = refs[refs.length - 1].split(":").pop();
-    ref = `${refs[0]}-${last}`;
-  }
-  return { text: parts.join(" "), ref: `${ref} NIV` };
+  if (refs.length > 1) ref = `${refs[0]}-${refs[refs.length - 1].split(":").pop()}`;
+  return { text: parts.join(" "), ref };
+}
+
+// ---------- your verse list: "Ps 23:1", "1 Cor 13:4-7", "Psalm 23 v1" -> USFM ids ----------
+const BOOKS = [
+  ["GEN","genesis gen ge gn"],["EXO","exodus exod exo ex"],["LEV","leviticus lev le lv"],["NUM","numbers num nu nm"],["DEU","deuteronomy deut deu dt"],
+  ["JOS","joshua josh jos"],["JDG","judges judg jdg jg"],["RUT","ruth rut ru"],["1SA","1samuel 1sam 1sa"],["2SA","2samuel 2sam 2sa"],
+  ["1KI","1kings 1kgs 1ki 1kg"],["2KI","2kings 2kgs 2ki 2kg"],["1CH","1chronicles 1chron 1chr 1ch"],["2CH","2chronicles 2chron 2chr 2ch"],
+  ["EZR","ezra ezr"],["NEH","nehemiah neh ne"],["EST","esther esth est"],["JOB","job jb"],["PSA","psalms psalm psa ps pss"],["PRO","proverbs prov pro pr prv"],
+  ["ECC","ecclesiastes eccl eccles ecc ec qoh"],["SNG","songofsongs songofsolomon song sos sng canticles"],["ISA","isaiah isa is"],["JER","jeremiah jer je"],
+  ["LAM","lamentations lam la"],["EZK","ezekiel ezek eze ezk"],["DAN","daniel dan da dn"],["HOS","hosea hos ho"],["JOL","joel joe jl"],["AMO","amos amo am"],
+  ["OBA","obadiah obad oba ob"],["JON","jonah jon jnh"],["MIC","micah mic mi"],["NAM","nahum nah na"],["HAB","habakkuk hab hb"],["ZEP","zephaniah zeph zep zp"],
+  ["HAG","haggai hag hg"],["ZEC","zechariah zech zec zc"],["MAL","malachi mal ml"],
+  ["MAT","matthew matt mat mt"],["MRK","mark mrk mar mk mr"],["LUK","luke luk lk"],["JHN","john jhn jn joh"],["ACT","acts act ac"],["ROM","romans rom ro rm"],
+  ["1CO","1corinthians 1cor 1co"],["2CO","2corinthians 2cor 2co"],["GAL","galatians gal ga"],["EPH","ephesians eph ep"],["PHP","philippians phil php pp"],
+  ["COL","colossians col"],["1TH","1thessalonians 1thess 1thes 1th"],["2TH","2thessalonians 2thess 2thes 2th"],["1TI","1timothy 1tim 1ti"],["2TI","2timothy 2tim 2ti"],
+  ["TIT","titus tit ti"],["PHM","philemon philem phm"],["HEB","hebrews heb he"],["JAS","james jas jm"],["1PE","1peter 1pet 1pe 1pt"],["2PE","2peter 2pet 2pe 2pt"],
+  ["1JN","1john 1jn 1jo 1joh"],["2JN","2john 2jn 2jo 2joh"],["3JN","3john 3jn 3jo 3joh"],["JUD","jude jud jd"],["REV","revelation revelations rev re rv"],
+];
+const BOOK_INDEX = new Map(BOOKS.flatMap(([code, names]) => names.split(" ").map((n) => [n, code])));
+
+export function parseRef(line) {
+  let s = line.trim().toLowerCase().replace(/[–—]/g, "-");
+  s = s.replace(/^(first|i)\s+/, "1 ").replace(/^(second|ii)\s+/, "2 ").replace(/^(third|iii)\s+/, "3 ");
+  s = s.replace(/(\d)\s*(?:vv|v|verses|verse)\.?\s*(\d)/g, "$1:$2").replace(/\./g, " ");
+  const m = s.match(/^([1-3]?\s*[a-z ]+?)\s*(\d+)\s*[:]\s*(\d+)(?:\s*-\s*(\d+))?$/);
+  if (!m) return null;
+  const book = BOOK_INDEX.get(m[1].replace(/\s+/g, ""));
+  if (!book) return null;
+  const ch = +m[2], from = +m[3], to = m[4] ? +m[4] : from;
+  if (to < from || to - from > 7) return null; // keep it lock-screen sized
+  const ids = [];
+  for (let v = from; v <= to; v++) ids.push(`${book}.${ch}.${v}`);
+  return ids;
 }
 
 // ---------- theme from the verse ----------
@@ -254,14 +287,74 @@ export async function render({ text, ref, seed, theme }) {
 }
 
 // ---------- main ----------
+// Slots: morning = YouVersion verse of the day; the rest are picked at random from verses.txt.
+const SLOTS = ["morning", "afternoon", "evening", "night"];
+
+function readJson(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
+}
+
+async function buildDay() {
+  const date = londonDate();
+  const config = readJson("config.json", {});
+  const bibleId = String(config.bibleId || (await findBibleId()));
+  const label = config.label || (await yv(`/bibles/${bibleId}`).catch(() => ({}))).abbreviation || "";
+
+  // Versions your key can use, for the manager page's menu.
+  const list = await yv("/bibles?language_ranges[]=eng").catch(() => null);
+  if (list) {
+    const bibles = (list.data ?? list.bibles ?? list).map((b) => ({ id: b.id, abbreviation: b.abbreviation ?? "", title: b.title ?? b.name ?? "" }));
+    fs.writeFileSync("docs/bibles.json", JSON.stringify(bibles, null, 1));
+  }
+
+  // Your list: one reference per line; blank lines and lines starting with # are ignored.
+  const lines = fs.existsSync("verses.txt") ? fs.readFileSync("verses.txt", "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#")) : [];
+  const skipped = [];
+  const pool = [];
+  for (const line of lines) {
+    const ids = parseRef(line);
+    if (ids) pool.push({ line, ids }); else skipped.push({ line, reason: "Not recognised as a reference" });
+  }
+
+  const morningIds = await votdIds();
+  const used = new Set([morningIds.join("+")]);
+  const r = rng(date + "|picks");
+  const remaining = pool.filter((p) => !used.has(p.ids.join("+")));
+  const status = { date, bible: { id: bibleId, label }, slots: {}, skipped, listSize: pool.length };
+
+  for (const slot of SLOTS) {
+    let verse = null;
+    if (slot === "morning") {
+      verse = await fetchPassage(bibleId, morningIds);
+    } else {
+      while (!verse && remaining.length) {
+        const pick = remaining.splice(Math.floor(r() * remaining.length), 1)[0];
+        try { verse = await fetchPassage(bibleId, pick.ids); }
+        catch { skipped.push({ line: pick.line, reason: "Not found in this translation" }); }
+      }
+      if (!verse) verse = status.slots.morning.verse; // list empty or used up: repeat the morning verse
+    }
+    const ref = `${verse.ref} ${label}`.trim();
+    const { png, theme } = await render({ text: verse.text, ref, seed: `${date}|${slot}` });
+    fs.writeFileSync(`docs/${slot}.png`, png);
+    if (slot === "morning") fs.writeFileSync("docs/today.png", png); // the original single Shortcut keeps working
+    status.slots[slot] = { ref, theme, verse };
+    console.log(`${date} ${slot}: ${ref} (${theme})`);
+  }
+  for (const k of SLOTS) delete status.slots[k].verse.ref;
+  fs.writeFileSync("docs/status.json", JSON.stringify(status, null, 2));
+  fs.writeFileSync("docs/today.json", JSON.stringify({ date, text: status.slots.morning.verse.text, ref: status.slots.morning.ref, theme: status.slots.morning.theme }, null, 2));
+  if (skipped.length) console.log("Skipped:", skipped.map((s) => s.line).join(", "));
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
 if (isMain) {
-  const date = londonDate();
-  const verse = args.text ? { text: args.text, ref: args.ref ?? "" } : await todaysVerse();
-  const out = args.out ?? "docs/today.png";
-  const { png, theme, size } = await render({ ...verse, seed: args.seed ?? date, theme: args.theme });
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, png);
-  if (!args.text) fs.writeFileSync("docs/today.json", JSON.stringify({ date, ...verse, theme }, null, 2));
-  console.log(`${date}: ${verse.ref} -> ${out} (theme ${theme}, ${size}px)`);
+  if (args.text) {
+    const out = args.out ?? "sample.png";
+    const { png, theme, size } = await render({ text: args.text, ref: args.ref ?? "", seed: args.seed ?? londonDate(), theme: args.theme });
+    fs.writeFileSync(out, png);
+    console.log(`${args.ref} -> ${out} (theme ${theme}, ${size}px)`);
+  } else {
+    await buildDay();
+  }
 }
