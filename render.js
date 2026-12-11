@@ -311,9 +311,26 @@ async function buildDay() {
   const lines = fs.existsSync("verses.txt") ? fs.readFileSync("verses.txt", "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#")) : [];
   const skipped = [];
   const pool = [];
+  // Optional version at the end of a line, e.g. "John 3:16 AMP". Matched against the versions your key can use.
+  const versions = list ? (list.data ?? list.bibles ?? list) : [];
+  const findVersion = (tok) => {
+    const t = tok.toUpperCase();
+    return versions.find((b) => String(b.abbreviation ?? "").toUpperCase() === t)
+      ?? versions.find((b) => String(b.abbreviation ?? "").toUpperCase().startsWith(t))
+      ?? versions.find((b) => String(b.abbreviation ?? "").toUpperCase().replace(/^ENG/, "").startsWith(t));
+  };
   for (const line of lines) {
-    const ids = parseRef(line);
-    if (ids) pool.push({ line, ids }); else skipped.push({ line, reason: "Not recognised as a reference" });
+    let ids = parseRef(line), version = null;
+    if (!ids) {
+      const m = line.match(/^(.*\d)\s+([A-Za-z][A-Za-z0-9]{1,11})$/);
+      const refIds = m && parseRef(m[1]);
+      if (refIds) {
+        const b = findVersion(m[2]);
+        if (!b) { skipped.push({ line, reason: `Version ${m[2].toUpperCase()} isn't available to your key` }); continue; }
+        ids = refIds; version = { id: String(b.id), label: m[2].toUpperCase() };
+      }
+    }
+    if (ids) pool.push({ line, ids, version }); else skipped.push({ line, reason: "Not recognised as a reference" });
   }
 
   const morningIds = await votdIds();
@@ -323,18 +340,20 @@ async function buildDay() {
   const status = { date, bible: { id: bibleId, label }, slots: {}, skipped, listSize: pool.length };
 
   for (const slot of SLOTS) {
-    let verse = null;
+    let verse = null, verseLabel = label;
     if (slot === "morning") {
       verse = await fetchPassage(bibleId, morningIds);
     } else {
       while (!verse && remaining.length) {
         const pick = remaining.splice(Math.floor(r() * remaining.length), 1)[0];
-        try { verse = await fetchPassage(bibleId, pick.ids); }
-        catch { skipped.push({ line: pick.line, reason: "Not found in this translation" }); }
+        try {
+          verse = await fetchPassage(pick.version?.id ?? bibleId, pick.ids);
+          if (pick.version) verseLabel = pick.version.label;
+        } catch { skipped.push({ line: pick.line, reason: "Not found in this translation" }); }
       }
-      if (!verse) verse = status.slots.morning.verse; // list empty or used up: repeat the morning verse
+      if (!verse) { verse = status.slots.morning.verse; } // list empty or used up: repeat the morning verse
     }
-    const ref = `${verse.ref} ${label}`.trim();
+    const ref = `${verse.ref} ${verseLabel}`.trim();
     const { png, theme } = await render({ text: verse.text, ref, seed: `${date}|${slot}` });
     fs.writeFileSync(`docs/${slot}.png`, png);
     if (slot === "morning") fs.writeFileSync("docs/today.png", png); // the original single Shortcut keeps working
