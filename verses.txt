@@ -1,10 +1,10 @@
 # Your verses. One reference per line, any common format (Ps 23:1, 1 Cor 13:4-7, Psalm 23 v1).
 # Lines starting with # are ignored. Up to 8 verses per reference.
+Isaiah 43:18-19
 John 1:29 ESV
 Psalm 126:3
 Psalm 126:2
 Psalm 126:1 KJV
-Isaiah 18-19
 Exodus 12:10
 Lamentations 3:22-23 KJV
 Lamentations 3:22-23 ESV
