@@ -1,5 +1,6 @@
 # Your verses. One reference per line, any common format (Ps 23:1, 1 Cor 13:4-7, Psalm 23 v1).
 # Lines starting with # are ignored. Up to 8 verses per reference.
+2 Corinthians 8:9
 2 Chronicles 26:5
 2 Chronicles 20:15 NIV
 2 Chronicles 20:12
