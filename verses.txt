@@ -1,5 +1,6 @@
 # Your verses. One reference per line, any common format (Ps 23:1, 1 Cor 13:4-7, Psalm 23 v1).
 # Lines starting with # are ignored. Up to 8 verses per reference.
+Philippians 4:12-13
 Colossians 3:23
 Luke 1:49 NLT
 Luke 9:23
